@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="en" class="h-full">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Carnatic Concert Finder</title>
+    <!-- Load Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        /* Use the Inter font family */
+        body {
+            font-family: 'Inter', sans-serif;
+        }
+        /* Simple spinning animation for the loader */
+        @keyframes spin {
+            to {
+                transform: rotate(360deg);
+            }
+        }
+        .loader {
+            animation: spin 1s linear infinite;
+            border-color: #3b82f6; /* blue-500 */
+            border-top-color: transparent;
+        }
+    </style>
+</head>
+<body class="bg-gray-100 h-full flex items-start justify-center py-10 md:py-16 px-4">
+
+    <div class="w-full max-w-3xl bg-white rounded-xl shadow-lg p-6 md:p-10">
+        
+        <!-- Header -->
+        <div class="text-center mb-8">
+            <h1 class="text-3xl md:text-4xl font-bold text-gray-800">Carnatic Concert Finder</h1>
+            <p class="text-lg text-gray-600 mt-2">Find live concert details from across the web.</p>
+        </div>
+
+        <!-- Search Form -->
+        <form id="search-form" class="space-y-5">
+            <div>
+                <label for="keywords" class="block text-sm font-medium text-gray-700 mb-1">Artist, Sabha, or Event</label>
+                <input type="text" id="keywords" name="keywords" class="w-full px-4 py-3 border border-gray-300 rounded-lg shadow-sm focus:outline-none focus:ring-2 focus:ring-blue-500" placeholder="e.g., Sanjay Subrahmanyan, Music Academy">
+            </div>
+            
+            <div>
+                <label for="location" class="block text-sm font-medium text-gray-700 mb-1">Location (Optional)</label>
+                <input type="text" id="location" name="location" class="w-full px-4 py-3 border border-gray-300 rounded-lg shadow-sm focus:outline-none focus:ring-2 focus:ring-blue-500" placeholder="e.g., Chennai, Bangalore">
+            </div>
+
+            <button type="submit" id="search-button" class="w-full flex items-center justify-center gap-3 bg-blue-600 text-white font-semibold px-6 py-3 rounded-lg shadow-md hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 transition-all duration-150">
+                <!-- Search Icon SVG -->
+                <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <circle cx="11" cy="11" r="8"></circle>
+                    <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+                </svg>
+                <span>Search for Concerts</span>
+            </button>
+        </form>
+
+        <!-- Loading Indicator -->
+        <div id="loader" class="flex-col items-center justify-center text-center py-10" style="display: none;">
+            <div class="loader w-12 h-12 border-4 rounded-full"></div>
+            <p class="text-gray-600 mt-4 font-medium">Searching the web for concerts...</p>
+        </div>
+
+        <!-- Error Message Area -->
+        <div id="error-message" class="bg-red-100 border border-red-300 text-red-800 px-4 py-3 rounded-lg mt-6" style="display: none;">
+            <!-- Error content will be set by JS -->
+        </div>
+
+        <!-- Results Container -->
+        <div id="results-container" class="mt-10">
+            <!-- Results will be dynamically injected here -->
+        </div>
+
+    </div>
+
+    <script type_model="text/javascript">
+        // --- DOM Element References ---
+        const searchForm = document.getElementById('search-form');
+        const searchButton = document.getElementById('search-button');
+        const loader = document.getElementById('loader');
+        const errorMessage = document.getElementById('error-message');
+        const resultsContainer = document.getElementById('results-container');
+        const keywordsInput = document.getElementById('keywords');
+        const locationInput = document.getElementById('location');
+
+        // --- API Configuration ---
+        // This URL now points to our *own* local server, not Google's.
+        const localApiUrl = '/api/search'; 
+
+        // --- Event Listener ---
+        searchForm.addEventListener('submit', function(e) {
+            e.preventDefault();
+            performSearch();
+        });
+
+        /**
+         * Main function to perform the concert search.
+         */
+        async function performSearch() {
+            const keywords = keywordsInput.value;
+            const location = locationInput.value;
+
+            if (!keywords && !location) {
+                displayError("Please enter at least one search criterion (Artist, Event, or Location).");
+                return;
+            }
+
+            // --- UI State Update: Start Loading ---
+            setLoading(true);
+            clearResults();
+            clearError();
+
+            // --- API Call to Local Server ---
+            try {
+                const response = await fetch(localApiUrl, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    // We only need to send the user's input.
+                    // The server will build the full Gemini payload.
+                    body: JSON.stringify({ keywords, location }) 
+                });
+
+                if (!response.ok) {
+                    const errData = await response.json();
+                    throw new Error(errData.error || `Server error: ${response.status}`);
+                }
+
+                const data = await response.json();
+
+                // The server forwards the concert and source data
+                const concerts = data.concerts;
+                const sources = data.sources || [];
+
+                // Display the results
+                displayResults(concerts, sources);
+
+            } catch (error) {
+                console.error("Error during search:", error);
+                displayError(`An error occurred: ${error.message}. Please try again.`);
+            } finally {
+                // --- UI State Update: Stop Loading ---
+                setLoading(false);
+            }
+        }
+
+        /**
+         * Renders the concert and source information in the UI.
+         * @param {Array} concerts - An array of concert objects.
+         * @param {Array} sources - An array of source objects.
+         */
+        function displayResults(concerts, sources) {
+            clearResults();
+
+            if (!concerts || concerts.length === 0) {
+                resultsContainer.innerHTML = `<p class="text-gray-600 text-center">No concerts found matching your criteria.</p>`;
+                return;
+            }
+
+            let html = '<h2 class="text-2xl font-semibold text-gray-800 mb-6">Found Concerts</h2>';
+            
+            // Create a card for each concert
+            html += '<div class="space-y-6">';
+            concerts.forEach(concert => {
+                html += `
+                    <div class="bg-white border border-gray-200 rounded-lg shadow-sm overflow-hidden">
+                        <div class="px-5 py-4">
+                            <h3 class="text-xl font-semibold text-blue-700">${escapeHTML(concert.event_name || 'Event')}</h3>
+                            <p class="text-lg text-gray-800 mt-1">${escapeHTML(concert.artists || 'Artists not specified')}</p>
+                        </div>
+                        <div class="border-t border-gray-200 bg-gray-50 px-5 py-4 grid grid-cols-1 md:grid-cols-3 gap-4">
+                            <div>
+                                <p class="text-xs font-medium text-gray-500 uppercase">Venue</p>
+                                <p class="text-sm text-gray-700">${escapeHTML(concert.venue || 'Not specified')}</p>
+                            </div>
+                            <div>
+                                <p class="text-xs font-medium text-gray-500 uppercase">Date</p>
+                                <p class="text-sm text-gray-700">${escapeHTML(concert.date || 'Not specified')}</p>
+                            </div>
+                            <div>
+                                <p class="text-xs font-medium text-gray-500 uppercase">Time</p>
+                                <p class="text-sm text-gray-700">${escapeHTML(concert.time || 'Not specified')}</p>
+                            </div>
+                        </div>
+                    </div>
+                `;
+            });
+            html += '</div>';
+
+            // Display sources
+            if (sources.length > 0) {
+                html += '<h3 class="text-xl font-semibold text-gray-700 mt-10 mb-4">Information Found On:</h3>';
+                html += '<ul class="list-disc list-inside space-y-2">';
+                
+                // Keep track of unique URIs to avoid duplicates
+                const uniqueSources = [...new Map(sources.map(item => [item.uri, item])).values()];
+                
+                uniqueSources.forEach(source => {
+                    html += `
+                        <li class="text-sm">
+                            <a href="${escapeHTML(source.uri)}" target="_blank" rel="noopener noreferrer" class="text-blue-600 hover:underline">
+                                ${escapeHTML(source.title || source.uri)}
+                            </a>
+                        </li>
+                    `;
+                });
+                html += '</ul>';
+            }
+
+            resultsContainer.innerHTML = html;
+        }
+
+        // --- Utility Functions (unchanged) ---
+
+        function setLoading(isLoading) {
+            if (isLoading) {
+                loader.style.display = 'flex';
+                searchButton.disabled = true;
+                searchButton.classList.add('opacity-50', 'cursor-not-allowed');
+            } else {
+                loader.style.display = 'none';
+                searchButton.disabled = false;
+                searchButton.classList.remove('opacity-50', 'cursor-not-allowed');
+            }
+        }
+
+        function displayError(message) {
+            errorMessage.textContent = message;
+            errorMessage.style.display = 'block';
+        }
+
+        function clearError() {
+            errorMessage.textContent = '';
+            errorMessage.style.display = 'none';
+        }
+
+        function clearResults() {
+            resultsContainer.innerHTML = '';
+        }
+
+        function escapeHTML(str) {
+            if (str === null || typeof str === 'undefined') return '';
+            return str.toString()
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#039;');
+        }
+    </script>
+</body>
+</html>
